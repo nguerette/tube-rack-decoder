@@ -45,8 +45,19 @@ def decodePlate(plateImg):
             col = 1 + xi
             x = horStart - int(xi * 9 * pixPerMM)
             boxImg = plateImg[y:y+boxPix, x:x+boxPix]
-            _, preppedImg = cv2.threshold(cv2.resize(cv2.GaussianBlur(boxImg, (3, 3), 0), None, fx=3, fy=3), 80, 255, cv2.THRESH_BINARY)
-            plateCodes[row][col] = tryDecode(preppedImg)[1]
+            codeCount, code = tryDecode(boxImg)
+            if not code:
+                for angle in range(2, 90, 2):
+                    tweak = cv2.getRotationMatrix2D((boxPix//2, boxPix//2), angle, 1)
+                    spunImg = cv2.warpAffine(boxImg, tweak, (boxPix, boxPix))
+                    codeCount, code = tryDecode(spunImg)
+                    cv2.imwrite('.\\images_processed\\{:04d}-{:04d}-{:02d}.png'.format(y,x,angle),spunImg)
+                    if code:
+                        print(y,x,angle)
+                        break
+            plateCodes[row][col] = code
+            #_, preppedImg = cv2.threshold(cv2.resize(cv2.GaussianBlur(boxImg, (3, 3), 0), None, fx=3, fy=3), 80, 255, cv2.THRESH_BINARY)
+            #plateCodes[row][col] = tryDecode(preppedImg)[1]
             #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}.png'.format(y,x),boxImg)
     return plateCodes
 

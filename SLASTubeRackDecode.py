@@ -17,8 +17,19 @@ assert(zxingcpp or pylibdmtx)
 DEBUG = True
 DPI = 600
 pixPerMM = DPI / 25.4
-boxMM = 7
+boxMM = 7.0
 boxPix = int(boxMM * pixPerMM)
+
+def tryDecode(img):
+    codes = []
+    code = ''
+    if zxingcpp:
+        codes = zxingcpp.read_barcodes(img, formats=zxingcpp.BarcodeFormat.DataMatrix)
+        if codes: code = codes[0].text
+    if not codes and pylibdmtx:
+        codes = pylibdmtx.decode(img)
+        if codes: code = str(codes[0].data, encoding='ascii')
+    return len(codes), code if len(codes) == 1 else None
 
 def decodePlate(plateImg):
     height, width = plateImg.shape
@@ -35,12 +46,7 @@ def decodePlate(plateImg):
             x = horStart - int(xi * 9 * pixPerMM)
             boxImg = plateImg[y:y+boxPix, x:x+boxPix]
             _, preppedImg = cv2.threshold(cv2.resize(cv2.GaussianBlur(boxImg, (3, 3), 0), None, fx=3, fy=3), 80, 255, cv2.THRESH_BINARY)
-            boxCodes = zxingcpp.read_barcodes(preppedImg, formats=zxingcpp.BarcodeFormat.DataMatrix)
-            if boxCodes: boxCode = boxCodes[0].text
-            else:
-                boxCodes = pylibdmtx.decode(preppedImg)
-                boxCode = str(boxCodes[0].data, encoding='ascii') if boxCodes else None
-            plateCodes[row][col] = boxCode
+            plateCodes[row][col] = tryDecode(preppedImg)[1]
             #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}.png'.format(y,x),boxImg)
     return plateCodes
 

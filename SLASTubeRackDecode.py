@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-import os.path, cv2
+import os.path, sys, cv2
 
 try:
     import zxingcpp
@@ -14,11 +14,15 @@ except ModuleNotFoundError:
 
 assert(zxingcpp or pylibdmtx)
 
-DEBUG = True
+DEBUG = False
 DPI = 600
 pixPerMM = DPI / 25.4
 boxMM = 7.0
 boxPix = int(boxMM * pixPerMM)
+
+def printPartialLine(s):
+    sys.stdout.write(s)
+    sys.stdout.flush()
 
 def tryDecode(img):
     codes = []
@@ -30,6 +34,49 @@ def tryDecode(img):
         codes = pylibdmtx.decode(img)
         if codes: code = str(codes[0].data, encoding='ascii')
     return len(codes), code if len(codes) == 1 else None
+
+def tryZoomThresh(img, y, x):
+    printPartialLine('  Trying zooming in...')
+    biggerImg = cv2.resize(img, None, fx=3, fy=3)
+    codeCount, code = tryDecode(biggerImg)
+    #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}.png'.format(y,x),biggerImg)
+    if not codeCount:
+        printPartialLine('thresholding...')
+        thresholdF, preppedImg = cv2.threshold(biggerImg, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        threshold = int(thresholdF)
+        printPartialLine('at {:d}...'.format(threshold))
+        codeCount, code = tryDecode(preppedImg)
+        #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}-{:d}.png'.format(y,x,threshold),preppedImg)
+    if not codeCount:
+        print('nope.')
+        printPartialLine('  Adjusting threshold...')
+        for threshOffset in range(4, min(threshold, 255-threshold)*3//4, 4):
+            printPartialLine('±{:d} '.format(threshOffset))
+            thresholdF, preppedImg = cv2.threshold(biggerImg, threshold+threshOffset, 255, cv2.THRESH_BINARY)
+            #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}-{:.0f}.png'.format(y,x,thresholdF),preppedImg)
+            codeCount, code = tryDecode(preppedImg)
+            if codeCount:
+                printPartialLine('*{:.0f}* '.format(thresholdF))
+                break
+            thresholdF, preppedImg = cv2.threshold(biggerImg, threshold-threshOffset, 255, cv2.THRESH_BINARY)
+            #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}-{:.0f}.png'.format(y,x,thresholdF),preppedImg)
+            codeCount, code = tryDecode(preppedImg)
+            if codeCount:
+                printPartialLine('*{:.0f}* '.format(thresholdF))
+                break
+        else: print('nope.')
+    if codeCount: print('found {:d}.'.format(codeCount))
+    return codeCount, code
+
+def tryRotations(img):
+    for angle in range(2, 90, 2):
+        tweak = cv2.getRotationMatrix2D((boxPix//2, boxPix//2), angle, 1)
+        spunImg = cv2.warpAffine(boxImg, tweak, (boxPix, boxPix))
+        codeCount, code = tryDecode(spunImg)
+        cv2.imwrite('.\\images_processed\\{:04d}-{:04d}-{:02d}.png'.format(y,x,angle),spunImg)
+        if code:
+            print(y,x,angle)
+            break
 
 def decodePlate(plateImg):
     height, width = plateImg.shape
@@ -47,18 +94,9 @@ def decodePlate(plateImg):
             boxImg = plateImg[y:y+boxPix, x:x+boxPix]
             codeCount, code = tryDecode(boxImg)
             if not code:
-                for angle in range(2, 90, 2):
-                    tweak = cv2.getRotationMatrix2D((boxPix//2, boxPix//2), angle, 1)
-                    spunImg = cv2.warpAffine(boxImg, tweak, (boxPix, boxPix))
-                    codeCount, code = tryDecode(spunImg)
-                    cv2.imwrite('.\\images_processed\\{:04d}-{:04d}-{:02d}.png'.format(y,x,angle),spunImg)
-                    if code:
-                        print(y,x,angle)
-                        break
+                print('Failed to decode raw image from tube {:s}{:d}.'.format(row,col))
+                codeCount, code = tryZoomThresh(boxImg,y,x)
             plateCodes[row][col] = code
-            #_, preppedImg = cv2.threshold(cv2.resize(cv2.GaussianBlur(boxImg, (3, 3), 0), None, fx=3, fy=3), 80, 255, cv2.THRESH_BINARY)
-            #plateCodes[row][col] = tryDecode(preppedImg)[1]
-            #cv2.imwrite('.\\images_processed\\{:04d}-{:04d}.png'.format(y,x),boxImg)
     return plateCodes
 
 if __name__ == '__main__':

@@ -79,12 +79,32 @@ def tryRotations(img, dontEverGiveUpMySon=False):
     if codes: print('found {:d}.'.format(len(codes)))
     return codes
 
-def decodePlate(plateImg, doggedness=2):
+def decode(img, doggedness=None):
+    if doggedness is None: doggedness = 2
+    codes = tryDecode(img)
+    if not codes:
+        print('Failed to decode raw image.')
+        if doggedness > 0: codes = tryZoomThresh(img)
+    if not codes and doggedness > 1:
+        codes = tryRotations(img)
+    if not codes and doggedness > 2:
+        codes = tryRotations(img, dontEverGiveUpMySon=True)
+    return codes
+
+def decodePlate(plateImg, doggedness=None):
     height, width = plateImg.shape
-    assert(height > 1820 and width > 2900)
+    assert(height > 3.1*DPI and width > 4.9*DPI)
+    plateCodes = {}
+    rackCodeX = width - int((127.76 - 6.625 + boxMM/2) * pixPerMM)
+    rackCodes = set()
+    for rackCodeY in (int((y - boxMM/2) * pixPerMM) for y in(11.125, 85.48-11.125)):
+        printPartialLine('\rChecking for rack code at %s......' % str((rackCodeY, rackCodeX)))
+        boxImg = plateImg[rackCodeY:rackCodeY+boxPix, rackCodeX:rackCodeX+boxPix]
+        rackCodes.update(decode(boxImg, 1 if doggedness is None else doggedness))
+    plateCodes['rack'] = rackCodes.pop() if len(rackCodes) == 1 else None
+    if len(rackCodes) > 1: print('Found MULTIPLE rack codes:', rackCodes)
     verStart = int((11.24 - boxMM/2) * pixPerMM)
     horStart = width - int((14.38 + boxMM/2) * pixPerMM)
-    plateCodes = {}
     for yi in range(8):
         row = chr(ord('A')+yi)
         plateCodes[row] = {}
@@ -92,17 +112,10 @@ def decodePlate(plateImg, doggedness=2):
         for xi in range(12):
             col = 1 + xi
             x = horStart - int(xi * 9 * pixPerMM)
-            boxImg = plateImg[y:y+boxPix, x:x+boxPix]
-            codes = tryDecode(boxImg)
-            if not codes:
-                print('Failed to decode raw image from tube {:s}{:d}.'.format(row,col))
-                if doggedness > 0: codes = tryZoomThresh(boxImg)
-            if not codes and doggedness > 1:
-                codes = tryRotations(boxImg)
-            if not codes and doggedness > 2:
-                codes = tryRotations(boxImg, dontEverGiveUpMySon=True)
+            printPartialLine('\rChecking for tube at %s%d...' % (row, col))
+            codes = decode(plateImg[y:y+boxPix, x:x+boxPix], doggedness)
             plateCodes[row][col] = codes[0] if len(codes) == 1 else None
-            if len(codes) > 1: print('Found MULTIPLE codes on tube {:s}{:d}.'.format(row,col))
+            if len(codes) > 1: print('Found MULTIPLE codes on tube %s%d:' % (row,col), codes)
     return plateCodes
 
 if __name__ == '__main__':

@@ -14,7 +14,7 @@ except ModuleNotFoundError:
 
 assert(zxingcpp or pylibdmtx)
 
-DEBUG = False
+DOGGEDNESS_DEFAULT = 2
 DPI = 600
 pixPerMM = DPI / 25.4
 boxMM = 7.0
@@ -48,9 +48,9 @@ def tryZoomThresh(img, quiet=False):
         codes = tryDecode(preppedImg)
     if not codes:
         if not quiet: print('nope.')
-        if not quiet: printPartialLine('  Adjusting from {:d}...'.format(threshold))
+        if not quiet: printPartialLine('  Adjusting from %d...' % threshold)
         for threshOffset in range(4, min(threshold, 255-threshold)*3//4, 4):
-            if not quiet: printPartialLine('±{:d} '.format(threshOffset))
+            if not quiet: printPartialLine('±%d ' % threshOffset)
             thresholdF, preppedImg = cv2.threshold(biggerImg, threshold+threshOffset, 255, cv2.THRESH_BINARY)
             codes = tryDecode(preppedImg)
             if codes: break
@@ -60,14 +60,14 @@ def tryZoomThresh(img, quiet=False):
         else:
             if not quiet: print('nope.')
     if codes:
-        printPartialLine('*{:.0f}* '.format(thresholdF) if thresholdF else '*only zoom needed* ')
-        if not quiet: print('found {:d}.'.format(len(codes)))
+        printPartialLine('*%.0f* ' % thresholdF if thresholdF else '*only zoom needed* ')
+        if not quiet: print('found %d.' % len(codes))
     return codes
 
 def tryRotations(img, dontEverGiveUpMySon=False):
     printPartialLine('  Trying rot+zoom+thresh...' if dontEverGiveUpMySon else '  Trying rotating...')
     for angle in range(2, 90, 2):
-        printPartialLine('{:d} '.format(angle))
+        printPartialLine('%d ' % angle)
         tweak = cv2.getRotationMatrix2D((boxPix//2, boxPix//2), angle, 1)
         spunImg = cv2.warpAffine(img, tweak, (boxPix, boxPix))
         codes = tryDecode(spunImg)
@@ -76,11 +76,11 @@ def tryRotations(img, dontEverGiveUpMySon=False):
             codes = tryZoomThresh(spunImg, quiet=True)
             if codes: break
     else: print('nope.')
-    if codes: print('found {:d}.'.format(len(codes)))
+    if codes: print('found %d.' % len(codes))
     return codes
 
 def decode(img, doggedness=None):
-    if doggedness is None: doggedness = 2
+    if doggedness is None: doggedness = DOGGEDNESS_DEFAULT
     codes = tryDecode(img)
     if not codes:
         print('Failed to decode raw image.')
@@ -92,6 +92,7 @@ def decode(img, doggedness=None):
     return codes
 
 def decodePlate(plateImg, doggedness=None):
+    if not plateImg.shape or len(plateImg.shape) != 2: raise TypeError('OpenCV grayscale image expected. Pass cv2.IMREAD_GRAYSCALE to cv2.imread().')
     height, width = plateImg.shape
     assert(height > 3.1*DPI and width > 4.9*DPI)
     plateCodes = {}
@@ -101,6 +102,7 @@ def decodePlate(plateImg, doggedness=None):
         printPartialLine('\rChecking for rack code at %s......' % str((rackCodeY, rackCodeX)))
         boxImg = plateImg[rackCodeY:rackCodeY+boxPix, rackCodeX:rackCodeX+boxPix]
         rackCodes.update(decode(boxImg, 1 if doggedness is None else doggedness))
+    print('\rChecking for rack codes done.               ')
     plateCodes['rack'] = rackCodes.pop() if len(rackCodes) == 1 else None
     if len(rackCodes) > 1: print('Found MULTIPLE rack codes:', rackCodes)
     verStart = int((11.24 - boxMM/2) * pixPerMM)
@@ -116,7 +118,8 @@ def decodePlate(plateImg, doggedness=None):
             codes = decode(plateImg[y:y+boxPix, x:x+boxPix], doggedness)
             plateCodes[row][col] = codes[0] if len(codes) == 1 else None
             if len(codes) > 1: print('Found MULTIPLE codes on tube %s%d:' % (row,col), codes)
+    print('\rChecking for tubes done.   ')
     return plateCodes
 
 if __name__ == '__main__':
-    for k, v in decodePlate(cv2.imread('.\\rotated-600.png',cv2.IMREAD_GRAYSCALE)).items(): print(k,v)
+    for k, v in decodePlate(cv2.imread('image.png',cv2.IMREAD_GRAYSCALE)).items(): print(k,v)
